@@ -15,7 +15,8 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/agendamentos")
 
-public class AgendamentoController {
+public class
+AgendamentoController {
 
     @Autowired
     private AgendamentoService agendamentoService;
