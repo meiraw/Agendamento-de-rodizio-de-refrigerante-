@@ -1,5 +1,6 @@
 package com.lacoca.lacoquinha.Service;
 
+import com.lacoca.lacoquinha.DTO.ResponseDTO.PagamentoHistoricoDTO;
 import com.lacoca.lacoquinha.Enum.StatusAgendamento;
 import com.lacoca.lacoquinha.Enum.TipoAgendamento;
 import com.lacoca.lacoquinha.Exception.ResourceNotFoundException;
@@ -11,16 +12,24 @@ import com.lacoca.lacoquinha.Repository.CicloRepository;
 import com.lacoca.lacoquinha.Repository.ParticipanteRepository;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
 public class AgendamentoService {
+
+    private static final ZoneId FUSO_PAGAMENTO = ZoneId.of("America/Cuiaba");
 
     @Autowired
     private AgendamentoRepository agendamentoRepository;
@@ -32,9 +41,10 @@ public class AgendamentoService {
     private ParticipanteRepository participanteRepository;
 
 
+    @Transactional
     public List<AgendamentoModel> gerarAgendamentos(UUID cicloId) {
 
-        CicloModel ciclo = cicloRepository.findById(cicloId)
+        CicloModel ciclo = cicloRepository.buscarParaAtualizar(cicloId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Ciclo não encontrado!"));
 
@@ -135,14 +145,19 @@ public class AgendamentoService {
     }
 
 
-    public AgendamentoModel marcarComoPago(UUID agendamentoId) {
+    public Page<PagamentoHistoricoDTO> listarHistorico(UUID cicloId, String busca,
+                                                       LocalDate inicio, LocalDate fim, int pagina) {
+        Instant de = (inicio == null ? LocalDate.of(1, 1, 1) : inicio)
+                .atStartOfDay(FUSO_PAGAMENTO).toInstant();
+        Instant ate = (fim == null ? LocalDate.of(9999, 12, 31) : fim)
+                .plusDays(1).atStartOfDay(FUSO_PAGAMENTO).toInstant();
+        return agendamentoRepository.listarHistorico(
+                cicloId, busca.strip(), inicio == null && fim == null, de, ate, PageRequest.of(pagina, 10));
+    }
 
-        AgendamentoModel agendamento =
-                agendamentoRepository.findById(agendamentoId)
-                        .orElseThrow(() ->
-                                new ResourceNotFoundException(
-                                        "Agendamento não encontrado!"
-                                ));
+    @Transactional
+    public AgendamentoModel marcarComoPago(UUID agendamentoId) {
+        AgendamentoModel agendamento = bloquearAgendamento(agendamentoId);
 
         if (agendamento.getTipo() != TipoAgendamento.PAGAMENTO) {
             throw new IllegalStateException(
@@ -151,12 +166,11 @@ public class AgendamentoService {
         }
 
         if (agendamento.getStatus() == StatusAgendamento.PAGO) {
-            throw new IllegalStateException(
-                    "Este pagamento já foi realizado!"
-            );
+            return agendamento;
         }
 
         agendamento.setStatus(StatusAgendamento.PAGO);
+        agendamento.setConfirmadoEm(Instant.now());
 
         return agendamentoRepository.save(agendamento);
     }
@@ -164,13 +178,7 @@ public class AgendamentoService {
 
     @Transactional
     public AgendamentoModel adiarAgendamento(UUID agendamentoId) {
-
-        AgendamentoModel agendamento =
-                agendamentoRepository.findById(agendamentoId)
-                        .orElseThrow(() ->
-                                new ResourceNotFoundException(
-                                        "Agendamento não encontrado!"
-                                ));
+        AgendamentoModel agendamento = bloquearAgendamento(agendamentoId);
 
         // Só pagamento pode ser adiado
         if (agendamento.getTipo() != TipoAgendamento.PAGAMENTO) {
@@ -244,6 +252,46 @@ public class AgendamentoService {
         novoAgendamento.setParticipante(agendamento.getParticipante());
 
         return agendamentoRepository.save(novoAgendamento);
+    }
+
+    private AgendamentoModel bloquearAgendamento(UUID agendamentoId) {
+        UUID cicloId = agendamentoRepository.buscarCicloId(agendamentoId)
+                .orElseThrow(() -> new ResourceNotFoundException("Agendamento não encontrado!"));
+        cicloRepository.buscarParaAtualizar(cicloId)
+                .orElseThrow(() -> new ResourceNotFoundException("Ciclo não encontrado!"));
+        return agendamentoRepository.buscarParaAtualizar(agendamentoId)
+                .orElseThrow(() -> new ResourceNotFoundException("Agendamento não encontrado!"));
+    }
+
+    @Transactional(Transactional.TxType.MANDATORY)
+    public void atualizarOrdemDosPagamentos(UUID cicloId, List<ParticipanteModel> participantes) {
+        LocalDate hoje = LocalDate.now(FUSO_PAGAMENTO);
+        Map<UUID, Integer> posicoes = new HashMap<>();
+        for (int i = 0; i < participantes.size(); i++) {
+            posicoes.put(participantes.get(i).getId(), i);
+        }
+
+        int proximo = 0;
+        boolean remarcado = false;
+        for (AgendamentoModel pagamento : agendamentoRepository
+                .findByCicloIdAndTipoOrderByDataAscIdAsc(cicloId, TipoAgendamento.PAGAMENTO)) {
+            if (pagamento.getStatus() == StatusAgendamento.ADIADO) {
+                // O adiamento insere o mesmo responsável no próximo horário do rodízio.
+                remarcado = true;
+                continue;
+            }
+
+            if (remarcado || pagamento.getStatus() == StatusAgendamento.PAGO || pagamento.getData().isBefore(hoje)) {
+                ParticipanteModel responsavel = pagamento.getParticipante();
+                if (responsavel != null && posicoes.containsKey(responsavel.getId())) {
+                    proximo = (posicoes.get(responsavel.getId()) + 1) % participantes.size();
+                }
+            } else {
+                pagamento.setParticipante(participantes.get(proximo));
+                proximo = (proximo + 1) % participantes.size();
+            }
+            remarcado = false;
+        }
     }
 }
 

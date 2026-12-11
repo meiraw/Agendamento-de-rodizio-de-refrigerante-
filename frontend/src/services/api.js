@@ -1,4 +1,4 @@
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/$/, '');
+const API_URL = (import.meta.env.VITE_API_URL || window.location.origin).replace(/\/$/, '');
 
 async function request(path, options = {}) {
   const response = await fetch(`${API_URL}${path}`, options);
@@ -34,9 +34,12 @@ export const ciclosApi = {
   criar: (dados) => request('/ciclos', json('POST', dados)),
   participantes: (id) => request(`/ciclos/${id}/participantes`),
   adicionarParticipante: (id, pessoaId) => request(`/ciclos/${id}/participantes`, json('POST', { pessoaId })),
+  moverParticipante: (cicloId, participanteId, direcao) =>
+    request(`/ciclos/${cicloId}/participantes/${participanteId}/ordem?direcao=${direcao}`, { method: 'PATCH' }),
 };
 
 export const agendamentosApi = {
+  historico: (filtros, signal) => request(`/agendamentos/historico?${new URLSearchParams(filtros)}`, { signal }),
   listarPorCiclo: (cicloId) => request(`/agendamentos/ciclo/${cicloId}`),
   gerar: (cicloId) => request(`/agendamentos/gerar/${cicloId}`, { method: 'POST' }),
   pagar: (id) => request(`/agendamentos/${id}/pagar`, { method: 'PUT' }),

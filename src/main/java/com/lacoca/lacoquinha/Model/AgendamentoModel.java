@@ -6,7 +6,9 @@ import com.lacoca.lacoquinha.Enum.TipoAgendamento;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 
+import java.time.Instant;
 import java.time.LocalDate;
 
 import java.util.UUID;
@@ -14,6 +16,7 @@ import java.util.UUID;
 @Data
 @NoArgsConstructor
 @Entity
+@DynamicUpdate
 public class AgendamentoModel {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -37,5 +40,8 @@ public class AgendamentoModel {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private StatusAgendamento status;
+
+    @Column(name = "confirmado_em")
+    private Instant confirmadoEm;
 
 }

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { agendamentosApi, ciclosApi, fotoCompleta, pessoasApi } from './services/api';
+import HistoricoPagamentos from './HistoricoPagamentos';
+import logoLaCoca from './assets/logo-la-coca.png';
 
 const dias = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -43,45 +45,154 @@ export default function App() {
   const ciclo = ciclos.find((item) => item.id === cicloId);
   const contexto = { pessoas, ciclos, ciclo, cicloId, agendamentos, setErro, recarregar: carregarBase, recarregarAgendamentos: carregarAgendamentos, selecionarCiclo: setCicloId };
   if (carregando) return <main className="central"><div className="spinner" />Carregando dados da API…</main>;
-  const navegacao = [['dashboard', 'dashboard', 'Dashboard'], ['pessoas', 'group', 'Pessoas'], ['ciclos', 'refresh', 'Ciclos'], ['calendario', 'calendar_month', 'Calendário']];
-  return <div className="app"><aside><div className="marca"><span className="logo-redondo">Co</span><div><b>La Coca</b><span>Management Portal</span></div></div><button className="novo-ciclo" onClick={() => setTela('ciclos')}><Icon nome="add" />Novo ciclo</button><nav>{navegacao.map(([id, icone, texto]) => <button key={id} className={tela === id ? 'ativo' : ''} onClick={() => setTela(id)}><Icon nome={icone} />{texto}</button>)}</nav><div className="rodape-menu"><button><Icon nome="help" />Ajuda</button></div></aside><main><header><div><p className="sobretitulo">Gestão de rodízio</p><h1>{({ dashboard: 'Dashboard', pessoas: 'Pessoas', ciclos: 'Ciclos de bebidas', calendario: 'Calendário' })[tela]}</h1><p className="subtitulo">{({ dashboard: 'Visão do ciclo atual e dos próximos pagamentos.', pessoas: 'Gerencie as pessoas que participam do rodízio.', ciclos: 'Gerencie cronogramas e participantes.', calendario: 'Acompanhe as cotas e os pagamentos do ciclo.' })[tela]}</p></div><CicloSelect {...contexto} /></header><Erro>{erro}</Erro>{tela === 'dashboard' && <Dashboard {...contexto} />}{tela === 'pessoas' && <Pessoas {...contexto} />}{tela === 'ciclos' && <Ciclos {...contexto} />}{tela === 'calendario' && <Calendario {...contexto} />}</main></div>;
+  const navegacao = [['dashboard', 'dashboard', 'Dashboard'], ['pessoas', 'group', 'Pessoas'], ['ciclos', 'refresh', 'Ciclos'], ['calendario', 'calendar_month', 'Calendário'], ['historico', 'history', 'Histórico de Pagamentos']];
+  return <div className="app"><aside><div className="marca"><img className="marca-imagem" src={logoLaCoca} alt="La Coca" width="1615" height="847" /><span className="marca-subtitulo">Management Portal</span></div><button className="novo-ciclo" onClick={() => setTela('ciclos')}><Icon nome="add" />Novo ciclo</button><nav>{navegacao.map(([id, icone, texto]) => <button key={id} className={tela === id ? 'ativo' : ''} onClick={() => setTela(id)}><Icon nome={icone} />{texto}</button>)}</nav><div className="rodape-menu"><button><Icon nome="help" />Ajuda</button></div></aside><main><header><div><p className="sobretitulo">Gestão de rodízio</p><h1>{({ dashboard: 'Dashboard', pessoas: 'Pessoas', ciclos: 'Ciclos de bebidas', calendario: 'Calendário', historico: 'Histórico de Pagamentos' })[tela]}</h1><p className="subtitulo">{({ dashboard: 'Visão do ciclo atual e dos próximos pagamentos.', pessoas: 'Gerencie as pessoas que participam do rodízio.', ciclos: 'Gerencie cronogramas e participantes.', calendario: 'Acompanhe as cotas e os pagamentos do ciclo.', historico: 'Consulte os pagamentos confirmados.' })[tela]}</p></div>{tela !== 'historico' && <CicloSelect {...contexto} />}</header><Erro>{erro}</Erro>{tela === 'dashboard' && <Dashboard key={cicloId} {...contexto} />}{tela === 'pessoas' && <Pessoas {...contexto} abrirParticipantes={() => setTela('ciclos')} />}{tela === 'ciclos' && <Ciclos key={cicloId} {...contexto} />}{tela === 'calendario' && <Calendario {...contexto} />}{tela === 'historico' && <HistoricoPagamentos ciclos={ciclos} />}</main></div>;
 }
 
 function Icon({ nome }) { return <span className="material-symbols-outlined">{nome}</span>; }
 
 function CicloSelect({ ciclos, cicloId, selecionarCiclo }) { return <label className="seletor">Ciclo selecionado<select value={cicloId} onChange={(e) => selecionarCiclo(e.target.value)}><option value="">Nenhum ciclo</option>{ciclos.map((c) => <option key={c.id} value={c.id}>{c.nome}{c.ativo ? ' • ativo' : ''}</option>)}</select></label>; }
 
-function Dashboard({ ciclo, agendamentos }) {
+function Dashboard({ ciclo, pessoas, agendamentos, recarregarAgendamentos, setErro }) {
+  const [filtro, setFiltro] = useState('');
+  const [atualizando, setAtualizando] = useState(false);
+
+  async function atualizarPagamento(pagamento, acao) {
+    if (acao === 'adiar' && !window.confirm('Adiar este pagamento para a próxima sexta-feira e deslocar os pagamentos seguintes?')) return;
+    setAtualizando(true);
+    setErro('');
+    try {
+      await agendamentosApi[acao](pagamento.id);
+      await recarregarAgendamentos();
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setAtualizando(false);
+    }
+  }
+
+
   if (!ciclo) return <Vazio>Crie um ciclo para começar a acompanhar o rodízio.</Vazio>;
-  const pendentes = agendamentos.filter((a) => a.status === 'PENDENTE');
+  const registros = agendamentos.filter((a) => a.cicloId === ciclo.id);
+  const pendentes = registros.filter((a) => a.status === 'PENDENTE');
   const proximaCota = pendentes.find((a) => a.tipo === 'COTA' && a.data >= hoje);
   const proximoPagamento = pendentes.find((a) => a.tipo === 'PAGAMENTO' && a.data >= hoje);
-  const pagamentos = agendamentos.filter((a) => a.tipo === 'PAGAMENTO');
+  const responsavel = pessoas.find((pessoa) => pessoa.id === proximoPagamento?.pessoaId);
+  const pagamentos = registros.filter((a) => a.tipo === 'PAGAMENTO');
+  const segunda = new Date();
+  segunda.setDate(segunda.getDate() - (segunda.getDay() + 6) % 7);
+  const domingo = new Date(segunda);
+  domingo.setDate(domingo.getDate() + 6);
+  const dataLocal = new Intl.DateTimeFormat('sv-SE');
+  const inicioSemana = dataLocal.format(segunda);
+  const fimSemana = dataLocal.format(domingo);
+  const pagamentosVisiveis = pagamentos.filter((a) => filtro
+    ? a.status === filtro
+    : a.data >= inicioSemana && a.data <= fimSemana);
+  const resumos = [
+    { status: 'PENDENTE', titulo: 'Pendentes', icone: 'schedule' },
+    { status: 'PAGO', titulo: 'Pagos', icone: 'check_circle' },
+    { status: 'ADIADO', titulo: 'Adiados', icone: 'event_busy' },
+  ];
+  const resumoSelecionado = resumos.find(({ status }) => status === filtro);
   const pagos = pagamentos.filter((a) => a.status === 'PAGO').length;
   const percentual = pagamentos.length ? Math.round((pagos / pagamentos.length) * 100) : 0;
-  return <><section className="metricas"><Info titulo="Ciclo atual" valor={ciclo.nome} detalhe={ciclo.ativo ? '● Ativo' : 'Inativo'} icone="refresh" /><Info titulo="Próxima cota" valor={dataPt(proximaCota?.data)} detalhe="Segunda-feira" icone="local_drink" /><Info titulo="Próximo pagamento" valor={dataPt(proximoPagamento?.data)} detalhe="Sexta-feira" icone="payments" /><article className="card responsavel"><div className="card-cabecalho"><p>Responsável</p><Icon nome="person" /></div><div className="pessoa-responsavel">{proximoPagamento?.pessoaNome && <Avatar pessoa={{ nome: proximoPagamento.pessoaNome }} />}<div><strong>{proximoPagamento?.pessoaApelido || '—'}</strong><span>{proximoPagamento?.pessoaNome || 'Nenhum pagamento pendente'}</span></div></div></article></section><section className="dashboard-grade"><article className="painel resumo"><div className="titulo-painel"><h2>Resumo dos agendamentos</h2><span>{agendamentos.length} registros</span></div><div className="lista-resumo"><LinhaResumo icone="schedule" titulo="Pendentes" quantidade={agendamentos.filter((a) => a.status === 'PENDENTE').length} status="pendente" /><LinhaResumo icone="check_circle" titulo="Pagos" quantidade={agendamentos.filter((a) => a.status === 'PAGO').length} status="pago" /><LinhaResumo icone="event_busy" titulo="Adiados" quantidade={agendamentos.filter((a) => a.status === 'ADIADO').length} status="adiado" /></div></article><article className="painel progresso"><h2>Progresso do ciclo</h2><div className="copo"><div style={{ height: `${percentual}%` }} /></div><strong>{percentual}%</strong><span>Pagamentos concluídos</span></article></section></>;
+  return <><section className="metricas"><Info titulo="Ciclo atual" valor={ciclo.nome} detalhe={ciclo.ativo ? '● Ativo' : 'Inativo'} icone="refresh" /><Info titulo="Próxima cota" valor={dataPt(proximaCota?.data)} detalhe="Segunda-feira" icone="local_drink" /><Info titulo="Próximo pagamento" valor={dataPt(proximoPagamento?.data)} detalhe="Sexta-feira" icone="payments" /><article className="card responsavel"><div className="card-cabecalho"><p>Responsável</p><Icon nome="person" /></div><div className="pessoa-responsavel">{proximoPagamento?.pessoaNome && <Avatar pessoa={responsavel || { nome: proximoPagamento.pessoaNome }} />}<div><strong>{proximoPagamento?.pessoaApelido || '—'}</strong><span>{proximoPagamento?.pessoaNome || 'Nenhum pagamento pendente'}</span></div></div></article></section><section className="dashboard-grade"><article className="painel resumo"><div className="titulo-painel"><h2>Resumo dos agendamentos</h2><span>{pagamentos.length} pagamentos</span></div>
+      <div className="lista-resumo" aria-label="Filtrar pagamentos do ciclo">
+        {resumos.map(({ status, titulo, icone }) => (
+          <LinhaResumo key={status} status={status} titulo={titulo} icone={icone}
+            quantidade={pagamentos.filter((a) => a.status === status).length}
+            selecionado={filtro === status}
+            selecionar={() => setFiltro(filtro === status ? '' : status)} />
+        ))}
+      </div>
+      <section className="pagamentos-dashboard" aria-labelledby="titulo-pagamentos-dashboard" aria-busy={atualizando}>
+        <h3 id="titulo-pagamentos-dashboard">{resumoSelecionado ? `Pagamentos ${resumoSelecionado.titulo.toLowerCase()} do ciclo` : 'Pagamentos da semana'}</h3>
+        {pagamentosVisiveis.length === 0 ? (
+          <Vazio>{filtro ? 'Nenhum pagamento com esse status neste ciclo.' : 'Nenhum pagamento agendado para esta semana.'}</Vazio>
+        ) : <ul>
+          {pagamentosVisiveis.map((pagamento) => (
+            <li key={pagamento.id}>
+              <div>
+                <strong>{pagamento.pessoaNome}{pagamento.pessoaApelido && ` (${pagamento.pessoaApelido})`}</strong>
+                <div className="dados-pagamento">
+                  <time dateTime={pagamento.data}>{dataPt(pagamento.data)}</time>
+                  <Estado status={pagamento.status} />
+                </div>
+              </div>
+              {pagamento.status === 'PENDENTE' && <div className="botoes-pagamento">
+                <button className="primario" disabled={atualizando} onClick={() => atualizarPagamento(pagamento, 'pagar')}>Marcar como pago</button>
+                <button disabled={atualizando} onClick={() => atualizarPagamento(pagamento, 'adiar')}>Adiar pagamento</button>
+              </div>}
+            </li>
+          ))}
+        </ul>}
+      </section></article><article className="painel progresso"><h2>Progresso do ciclo</h2><div className="copo"><div style={{ height: `${percentual}%` }} /></div><strong>{percentual}%</strong><span>Pagamentos concluídos</span></article></section></>;
 }
 function Info({ titulo, valor, detalhe, icone }) { return <article className="card"><div className="card-cabecalho"><p>{titulo}</p>{icone && <Icon nome={icone} />}</div><strong>{valor}</strong>{detalhe && <span>{detalhe}</span>}</article>; }
-function LinhaResumo({ icone, titulo, quantidade, status }) { return <div className="linha-resumo"><span className={`icone-status ${status}`}><Icon nome={icone} /></span><b>{titulo}</b><strong>{quantidade}</strong><Estado status={status.toUpperCase()} /></div>; }
+function LinhaResumo({ icone, titulo, quantidade, status, selecionado, selecionar }) {
+  return <button type="button" className="linha-resumo" aria-pressed={selecionado} onClick={selecionar}>
+    <span className={`icone-status ${status.toLowerCase()}`} aria-hidden="true"><Icon nome={icone} /></span>
+    <b>{titulo}</b>
+    <strong>{quantidade}</strong>
+  </button>;
+}
 
-function Pessoas({ pessoas, recarregar, setErro }) {
+function Pessoas({ pessoas, recarregar, setErro, abrirParticipantes }) {
   const [edicao, setEdicao] = useState(null);
   const [salvando, setSalvando] = useState(false);
   async function remover(pessoa) { if (!confirm(`Excluir ${pessoa.nome}?`)) return; setErro(''); try { await pessoasApi.excluir(pessoa.id); await recarregar(); } catch (e) { setErro(e.message); } }
   async function salvar(evento) { evento.preventDefault(); const form = new FormData(evento.currentTarget); setSalvando(true); setErro(''); try { const dados = { nome: form.get('nome'), apelido: form.get('apelido') }; const pessoa = edicao?.id ? await pessoasApi.atualizar(edicao.id, dados) : await pessoasApi.criar(dados); const foto = form.get('foto'); if (foto?.size) await pessoasApi.enviarFoto(pessoa.id, foto); await recarregar(); setEdicao(null); } catch (e) { setErro(e.message); } finally { setSalvando(false); } }
-  return <><div className="acao"><button className="primario" onClick={() => setEdicao({})}>+ Nova pessoa</button></div>{pessoas.length === 0 ? <Vazio>Nenhuma pessoa cadastrada.</Vazio> : <div className="grade-pessoas">{pessoas.map((pessoa) => <article className="pessoa" key={pessoa.id}><Avatar pessoa={pessoa} /><div><h3>{pessoa.nome}</h3><p>{pessoa.apelido}</p></div><div className="acoes"><button onClick={() => setEdicao(pessoa)}>Editar</button><button className="perigo" onClick={() => remover(pessoa)}>Excluir</button></div></article>)}</div>}{edicao && <Modal titulo={edicao.id ? 'Editar pessoa' : 'Cadastrar pessoa'} fechar={() => setEdicao(null)}><form onSubmit={salvar}><Campo nome="nome" titulo="Nome" padrao={edicao.nome} minLength="5" required /><Campo nome="apelido" titulo="Apelido" padrao={edicao.apelido} minLength="4" required /><label>Foto (JPG, PNG ou WEBP; até 5 MB)<input name="foto" type="file" accept="image/jpeg,image/png,image/webp" /></label><button className="primario" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar pessoa'}</button></form></Modal>}</>;
+  return <><div className="acao acao-pessoas"><button onClick={abrirParticipantes}>Gerenciar participantes</button><button className="primario" onClick={() => setEdicao({})}>+ Nova pessoa</button></div>{pessoas.length === 0 ? <Vazio>Nenhuma pessoa cadastrada.</Vazio> : <div className="grade-pessoas">{pessoas.map((pessoa) => <article className="pessoa" key={pessoa.id}><Avatar pessoa={pessoa} /><div><h3>{pessoa.nome}</h3><p>{pessoa.apelido}</p></div><div className="acoes"><button onClick={() => setEdicao(pessoa)}>Editar</button><button className="perigo" onClick={() => remover(pessoa)}>Excluir</button></div></article>)}</div>}{edicao && <Modal titulo={edicao.id ? 'Editar pessoa' : 'Cadastrar pessoa'} fechar={() => setEdicao(null)}><form onSubmit={salvar}><Campo nome="nome" titulo="Nome" padrao={edicao.nome} minLength="5" required /><Campo nome="apelido" titulo="Apelido" padrao={edicao.apelido} minLength="4" required /><label>Foto (JPG, PNG ou WEBP; até 5 MB)<input name="foto" type="file" accept="image/jpeg,image/png,image/webp" /></label><button className="primario" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar pessoa'}</button></form></Modal>}</>;
 }
 function Campo({ nome, titulo, padrao, ...props }) { return <label>{titulo}<input name={nome} defaultValue={padrao || ''} {...props} /></label>; }
 function Modal({ titulo, fechar, children }) { return <div className="fundo-modal" role="dialog" aria-modal="true"><section className="modal"><button className="fechar" onClick={fechar} aria-label="Fechar">×</button><h2>{titulo}</h2>{children}</section></div>; }
 
 function Ciclos({ pessoas, ciclos, ciclo, cicloId, selecionarCiclo, recarregar, recarregarAgendamentos, setErro }) {
   const [novo, setNovo] = useState(false); const [participantes, setParticipantes] = useState([]); const [pessoaId, setPessoaId] = useState(''); const [carregandoParticipantes, setCarregandoParticipantes] = useState(false);
+  const [salvandoParticipantes, setSalvandoParticipantes] = useState(false);
   const carregarParticipantes = useCallback(async () => { if (!cicloId) { setParticipantes([]); return; } setCarregandoParticipantes(true); try { setParticipantes(await ciclosApi.participantes(cicloId)); } catch (e) { setErro(e.message); } finally { setCarregandoParticipantes(false); } }, [cicloId, setErro]);
   useEffect(() => { carregarParticipantes(); }, [carregarParticipantes]);
   async function criar(evento) { evento.preventDefault(); const form = new FormData(evento.currentTarget); try { const criado = await ciclosApi.criar(Object.fromEntries(form)); await recarregar(); selecionarCiclo(criado.id); setNovo(false); } catch (e) { setErro(e.message); } }
-  async function adicionar() { if (!pessoaId) return; try { await ciclosApi.adicionarParticipante(cicloId, pessoaId); setPessoaId(''); await carregarParticipantes(); } catch (e) { setErro(e.message); } }
+  async function adicionar() {
+    if (!pessoaId) return;
+    setSalvandoParticipantes(true);
+    setErro('');
+    try {
+      await ciclosApi.adicionarParticipante(cicloId, pessoaId);
+      setPessoaId('');
+      await carregarParticipantes();
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setSalvandoParticipantes(false);
+    }
+  }
+  async function moverParticipante(id, direcao) {
+    setSalvandoParticipantes(true);
+    setErro('');
+    try {
+      setParticipantes(await ciclosApi.moverParticipante(cicloId, id, direcao));
+      await recarregarAgendamentos();
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setSalvandoParticipantes(false);
+    }
+  }
   async function gerar() { if (!confirm('Gerar os agendamentos deste ciclo? Esta operação só pode ser feita uma vez.')) return; try { await agendamentosApi.gerar(cicloId); await recarregarAgendamentos(); } catch (e) { setErro(e.message); } }
-  return <><div className="acao"><button className="primario" onClick={() => setNovo(true)}>+ Novo ciclo</button></div>{ciclos.length === 0 ? <Vazio>Nenhum ciclo cadastrado.</Vazio> : <div className="layout-ciclos"><section className="lista-ciclos">{ciclos.map((item) => <button className={item.id === cicloId ? 'selecionado' : ''} key={item.id} onClick={() => selecionarCiclo(item.id)}><b>{item.nome}</b><span>{item.ativo ? 'Ativo' : 'Inativo'} · começa {dataPt(item.dataInicio)}</span></button>)}</section>{ciclo && <section className="detalhe"><h2>{ciclo.nome}</h2><p>De {dataPt(ciclo.dataInicio)} a {dataPt(ciclo.dataFim)}. Primeiro pagamento: {dataPt(ciclo.primeiraSexta)}.</p><p>Primeiro responsável: <b>{ciclo.primeiroResponsavelNome} ({ciclo.primeiroResponsavelApelido})</b></p><h3>Participantes em ordem</h3>{carregandoParticipantes ? <p>Carregando…</p> : participantes.length === 0 ? <Vazio>Adicione participantes antes de gerar os agendamentos.</Vazio> : <ol>{participantes.map((p) => <li key={p.id}><b>{p.ordem}.</b> {p.pessoanome} <span>({p.pessoaapelido})</span></li>)}</ol>}<div className="linha"><select value={pessoaId} onChange={(e) => setPessoaId(e.target.value)}><option value="">Adicionar participante…</option>{pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome} ({p.apelido})</option>)}</select><button onClick={adicionar} disabled={!pessoaId}>Adicionar</button></div><button className="primario" onClick={gerar}>Gerar agendamentos</button></section>}</div>}{novo && <Modal titulo="Criar ciclo" fechar={() => setNovo(false)}><form onSubmit={criar}><Campo nome="nome" titulo="Nome do ciclo" required /><Campo nome="dataInicio" titulo="Data de início" type="date" required /><Campo nome="primeiraSexta" titulo="Primeira sexta-feira" type="date" required /><label>Primeiro responsável<select name="primeiroResponsavelId" required defaultValue=""><option value="" disabled>Selecione uma pessoa</option>{pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome} ({p.apelido})</option>)}</select></label><button className="primario">Criar ciclo</button></form></Modal>}</>;
+  return <><div className="acao"><button className="primario" onClick={() => setNovo(true)}>+ Novo ciclo</button></div>{ciclos.length === 0 ? <Vazio>Nenhum ciclo cadastrado.</Vazio> : <div className="layout-ciclos"><section className="lista-ciclos">{ciclos.map((item) => <button className={item.id === cicloId ? 'selecionado' : ''} key={item.id} onClick={() => selecionarCiclo(item.id)}><b>{item.nome}</b><span>{item.ativo ? 'Ativo' : 'Inativo'} · começa {dataPt(item.dataInicio)}</span></button>)}</section>{ciclo && <section className="detalhe"><h2>{ciclo.nome}</h2><p>De {dataPt(ciclo.dataInicio)} a {dataPt(ciclo.dataFim)}. Primeiro pagamento: {dataPt(ciclo.primeiraSexta)}.</p><p>Primeiro responsável: <b>{ciclo.primeiroResponsavelNome} ({ciclo.primeiroResponsavelApelido})</b></p><h3>Participantes em ordem</h3>{carregandoParticipantes ? <p>Carregando…</p> : participantes.length === 0 ? <Vazio>Adicione participantes antes de gerar os agendamentos.</Vazio> : <><p className="orientacao-ordem">Ao mover um participante, o calendário atualiza os próximos pagamentos pendentes.</p>
+    <ol className="lista-participantes" aria-busy={salvandoParticipantes}>
+      {participantes.map((p, indice) => (
+        <li key={p.id}>
+          <div><b>{p.ordem}.</b> {p.pessoanome} <span>({p.pessoaapelido})</span></div>
+          <div className="acoes-ordem">
+            <button aria-label={`Subir ${p.pessoanome}`} disabled={salvandoParticipantes || indice === 0} onClick={() => moverParticipante(p.id, -1)}>Subir</button>
+            <button aria-label={`Descer ${p.pessoanome}`} disabled={salvandoParticipantes || indice === participantes.length - 1} onClick={() => moverParticipante(p.id, 1)}>Descer</button>
+          </div>
+        </li>
+      ))}
+    </ol></>}<div className="linha"><select value={pessoaId} onChange={(e) => setPessoaId(e.target.value)}><option value="">Adicionar participante…</option>{pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome} ({p.apelido})</option>)}</select><button onClick={adicionar} disabled={!pessoaId || carregandoParticipantes || salvandoParticipantes}>Adicionar</button></div><button className="primario" onClick={gerar} disabled={salvandoParticipantes}>Gerar agendamentos</button></section>}</div>}{novo && <Modal titulo="Criar ciclo" fechar={() => setNovo(false)}><form onSubmit={criar}><Campo nome="nome" titulo="Nome do ciclo" required /><Campo nome="dataInicio" titulo="Data de início" type="date" required /><Campo nome="primeiraSexta" titulo="Primeira sexta-feira" type="date" required /><label>Primeiro responsável<select name="primeiroResponsavelId" required defaultValue=""><option value="" disabled>Selecione uma pessoa</option>{pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome} ({p.apelido})</option>)}</select></label><button className="primario">Criar ciclo</button></form></Modal>}</>;
 }
 
 function Calendario({ ciclo, agendamentos, recarregarAgendamentos, setErro }) {
@@ -90,6 +201,6 @@ function Calendario({ ciclo, agendamentos, recarregarAgendamentos, setErro }) {
   const porData = useMemo(() => agendamentos.reduce((mapa, item) => { (mapa[item.data] ||= []).push(item); return mapa; }, {}), [agendamentos]);
   async function atualizar(acao) { try { await acao(detalhe.id); await recarregarAgendamentos(); setDetalhe(null); } catch (e) { setErro(e.message); } }
   if (!ciclo) return <Vazio>Selecione ou crie um ciclo para visualizar o calendário.</Vazio>;
-  const celulas = Array.from({ length: primeiroDia + total }, (_, indice) => { const dia = indice - primeiroDia + 1; if (dia < 1) return <div className="dia vazio-dia" key={`v-${indice}`} />; const data = `${ano}-${String(mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`; const eventos = porData[data] || []; return <button className={`dia ${data === hoje ? 'hoje' : ''}`} key={data} onClick={() => eventos[0] && setDetalhe(eventos[0])}><time>{dia}</time>{eventos.map((evento) => <span className={`evento ${evento.status.toLowerCase()}`} key={evento.id}><b>{evento.tipo}</b>{evento.pessoaApelido && <small>{evento.pessoaApelido}</small>}</span>)}</button>; });
+  const celulas = Array.from({ length: primeiroDia + total }, (_, indice) => { const dia = indice - primeiroDia + 1; if (dia < 1) return <div className="dia vazio-dia" key={`v-${indice}`} />; const data = `${ano}-${String(mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`; const eventos = porData[data] || []; return <button className={`dia ${data === hoje ? 'hoje' : ''}`} key={data} onClick={() => eventos[0] && setDetalhe(eventos[0])}><time>{dia}</time>{eventos.map((evento) => <span className={`evento ${evento.status.toLowerCase()}`} key={evento.id}><b>{evento.tipo}</b>{evento.pessoaNome && <small>{evento.pessoaNome}</small>}{evento.pessoaApelido && <small>{evento.pessoaApelido}</small>}</span>)}</button>; });
   return <><div className="navegacao"><button onClick={() => setReferencia(new Date(ano, mes - 1, 1))}>←</button><h2>{meses[mes]} de {ano}</h2><button onClick={() => setReferencia(new Date(ano, mes + 1, 1))}>→</button></div><div className="legenda"><Estado status="PENDENTE" /><Estado status="PAGO" /><Estado status="ADIADO" /></div><section className="calendario">{dias.map((dia) => <b className="nome-dia" key={dia}>{dia}</b>)}{celulas}</section>{detalhe && <Modal titulo={`${detalhe.tipo} · ${dataPt(detalhe.data)}`} fechar={() => setDetalhe(null)}><Estado status={detalhe.status} /><p>{detalhe.pessoaNome ? <>Responsável: <b>{detalhe.pessoaNome} ({detalhe.pessoaApelido})</b></> : 'A cota não possui responsável individual.'}</p>{detalhe.tipo === 'PAGAMENTO' && detalhe.status === 'PENDENTE' && <div className="linha"><button className="primario" onClick={() => atualizar(agendamentosApi.pagar)}>Marcar como pago</button><button onClick={() => atualizar(agendamentosApi.adiar)}>Adiar pagamento</button></div>}</Modal>}</>;
 }

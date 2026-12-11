@@ -34,4 +34,12 @@ public class ParticipanteController {
         List<ParticipanteResponseDTO> participantes = ParticipanteService.listar(cicloId).stream().map(ParticipanteResponseDTO::new).toList();
         return ResponseEntity.ok(participantes);
     }
+
+    @PatchMapping("/{cicloId}/participantes/{participanteId}/ordem")
+    public List<ParticipanteResponseDTO> mover(@PathVariable UUID cicloId,
+                                               @PathVariable UUID participanteId,
+                                               @RequestParam int direcao) {
+        return ParticipanteService.mover(cicloId, participanteId, direcao)
+                .stream().map(ParticipanteResponseDTO::new).toList();
+    }
 }
