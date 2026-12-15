@@ -1,24 +1,42 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { agendamentosApi, ciclosApi, fotoCompleta, pessoasApi } from './services/api';
 import HistoricoPagamentos from './HistoricoPagamentos';
-import logoLaCoca from './assets/logo-la-coca.png';
+import logoLaCoca from './assets/la-coca.png';
+import {request, logout} from './services/api';
+import Acesso from './Acesso';
+export {Avatar, Estado, Modal, Calendario, dataPt, Icon};
 
 const dias = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-const hoje = new Date().toISOString().slice(0, 10);
+const hoje = new Date().toLocaleDateString('sv-SE',{timeZone:'America/Cuiaba'});
 
 function dataPt(data) { return data ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' }).format(new Date(`${data}T12:00:00`)) : '—'; }
 function iniciais(nome = '') { return nome.split(' ').filter(Boolean).slice(0, 2).map((n) => n[0]).join('').toUpperCase() || '?'; }
 function Avatar({ pessoa, pequeno = false }) {
+  const [falha, setFalha] = useState(null);
   const foto = fotoCompleta(pessoa?.fotoUrl);
-  return foto ? <img className={`avatar ${pequeno ? 'pequeno' : ''}`} src={foto} alt={`Foto de ${pessoa.nome}`} /> : <span className={`avatar sem-foto ${pequeno ? 'pequeno' : ''}`}>{iniciais(pessoa?.nome || pessoa?.pessoaNome)}</span>;
+  return foto && falha !== foto ? <img onError={()=>setFalha(foto)} className={`avatar ${pequeno ? 'pequeno' : ''}`} src={foto} alt={`Foto de ${pessoa.nome}`} /> : <span className={`avatar sem-foto ${pequeno ? 'pequeno' : ''}`}>{iniciais(pessoa?.nome || pessoa?.pessoaNome)}</span>;
 }
 function Estado({ status }) { return <span className={`estado ${status?.toLowerCase()}`}>{status?.toLowerCase() || 'sem status'}</span>; }
 function Vazio({ children }) { return <div className="vazio">{children}</div>; }
 function Erro({ children }) { return children ? <div className="erro">{children}</div> : null; }
 
+function telaAdministrativa() {
+  const pagina = location.pathname.split('/')[2];
+  return ['pessoas', 'ciclos', 'calendario', 'historico'].includes(pagina) ? pagina : 'dashboard';
+}
+
 export default function App() {
-  const [tela, setTela] = useState('dashboard');
+  const [tela, mudar] = useState(telaAdministrativa);
+  function setTela(id) {
+    history.pushState({}, '', id === 'dashboard' ? '/admin' : '/admin/'+id);
+    mudar(id);
+  }
+  useEffect(() => {
+    const back = () => mudar(telaAdministrativa());
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
   const [pessoas, setPessoas] = useState([]);
   const [ciclos, setCiclos] = useState([]);
   const [cicloId, setCicloId] = useState('');
@@ -46,7 +64,7 @@ export default function App() {
   const contexto = { pessoas, ciclos, ciclo, cicloId, agendamentos, setErro, recarregar: carregarBase, recarregarAgendamentos: carregarAgendamentos, selecionarCiclo: setCicloId };
   if (carregando) return <main className="central"><div className="spinner" />Carregando dados da API…</main>;
   const navegacao = [['dashboard', 'dashboard', 'Dashboard'], ['pessoas', 'group', 'Pessoas'], ['ciclos', 'refresh', 'Ciclos'], ['calendario', 'calendar_month', 'Calendário'], ['historico', 'history', 'Histórico de Pagamentos']];
-  return <div className="app"><aside><div className="marca"><img className="marca-imagem" src={logoLaCoca} alt="La Coca" width="1615" height="847" /><span className="marca-subtitulo">Management Portal</span></div><button className="novo-ciclo" onClick={() => setTela('ciclos')}><Icon nome="add" />Novo ciclo</button><nav>{navegacao.map(([id, icone, texto]) => <button key={id} className={tela === id ? 'ativo' : ''} onClick={() => setTela(id)}><Icon nome={icone} />{texto}</button>)}</nav><div className="rodape-menu"><button><Icon nome="help" />Ajuda</button></div></aside><main><header><div><p className="sobretitulo">Gestão de rodízio</p><h1>{({ dashboard: 'Dashboard', pessoas: 'Pessoas', ciclos: 'Ciclos de bebidas', calendario: 'Calendário', historico: 'Histórico de Pagamentos' })[tela]}</h1><p className="subtitulo">{({ dashboard: 'Visão do ciclo atual e dos próximos pagamentos.', pessoas: 'Gerencie as pessoas que participam do rodízio.', ciclos: 'Gerencie cronogramas e participantes.', calendario: 'Acompanhe as cotas e os pagamentos do ciclo.', historico: 'Consulte os pagamentos confirmados.' })[tela]}</p></div>{tela !== 'historico' && <CicloSelect {...contexto} />}</header><Erro>{erro}</Erro>{tela === 'dashboard' && <Dashboard key={cicloId} {...contexto} />}{tela === 'pessoas' && <Pessoas {...contexto} abrirParticipantes={() => setTela('ciclos')} />}{tela === 'ciclos' && <Ciclos key={cicloId} {...contexto} />}{tela === 'calendario' && <Calendario {...contexto} />}{tela === 'historico' && <HistoricoPagamentos ciclos={ciclos} />}</main></div>;
+  return <div className="app"><aside><div className="marca"><img className="marca-imagem" src={logoLaCoca} alt="La Coca" width="1376" height="768" /><span className="marca-subtitulo">Management Portal</span></div><button className="novo-ciclo" onClick={() => setTela('ciclos')}><Icon nome="add" />Novo ciclo</button><nav>{navegacao.map(([id, icone, texto]) => <button key={id} className={tela === id ? 'ativo' : ''} onClick={() => setTela(id)}><Icon nome={icone} />{texto}</button>)}<button onClick={logout}><Icon nome="logout" />Sair</button></nav><div className="rodape-menu"><button><Icon nome="help" />Ajuda</button></div></aside><main><header><div><p className="sobretitulo">Gestão de rodízio</p><h1>{({ dashboard: 'Dashboard', pessoas: 'Pessoas', ciclos: 'Ciclos de bebidas', calendario: 'Calendário', historico: 'Histórico de Pagamentos' })[tela]}</h1><p className="subtitulo">{({ dashboard: 'Visão do ciclo atual e dos próximos pagamentos.', pessoas: 'Gerencie as pessoas que participam do rodízio.', ciclos: 'Gerencie cronogramas e participantes.', calendario: 'Acompanhe as cotas e os pagamentos do ciclo.', historico: 'Consulte os pagamentos confirmados.' })[tela]}</p></div>{tela !== 'historico' && <CicloSelect {...contexto} />}</header><Erro>{erro}</Erro>{tela === 'dashboard' && <Dashboard key={cicloId} {...contexto} />}{tela === 'pessoas' && <Pessoas {...contexto} abrirParticipantes={() => setTela('ciclos')} />}{tela === 'ciclos' && <Ciclos key={cicloId} {...contexto} />}{tela === 'calendario' && <Calendario {...contexto} />}{tela === 'historico' && <HistoricoPagamentos ciclos={ciclos} />}</main></div>;
 }
 
 function Icon({ nome }) { return <span className="material-symbols-outlined">{nome}</span>; }
@@ -73,30 +91,7 @@ function Dashboard({ ciclo, pessoas, agendamentos, recarregarAgendamentos, setEr
 
 
   if (!ciclo) return <Vazio>Crie um ciclo para começar a acompanhar o rodízio.</Vazio>;
-  const registros = agendamentos.filter((a) => a.cicloId === ciclo.id);
-  const pendentes = registros.filter((a) => a.status === 'PENDENTE');
-  const proximaCota = pendentes.find((a) => a.tipo === 'COTA' && a.data >= hoje);
-  const proximoPagamento = pendentes.find((a) => a.tipo === 'PAGAMENTO' && a.data >= hoje);
-  const responsavel = pessoas.find((pessoa) => pessoa.id === proximoPagamento?.pessoaId);
-  const pagamentos = registros.filter((a) => a.tipo === 'PAGAMENTO');
-  const segunda = new Date();
-  segunda.setDate(segunda.getDate() - (segunda.getDay() + 6) % 7);
-  const domingo = new Date(segunda);
-  domingo.setDate(domingo.getDate() + 6);
-  const dataLocal = new Intl.DateTimeFormat('sv-SE');
-  const inicioSemana = dataLocal.format(segunda);
-  const fimSemana = dataLocal.format(domingo);
-  const pagamentosVisiveis = pagamentos.filter((a) => filtro
-    ? a.status === filtro
-    : a.data >= inicioSemana && a.data <= fimSemana);
-  const resumos = [
-    { status: 'PENDENTE', titulo: 'Pendentes', icone: 'schedule' },
-    { status: 'PAGO', titulo: 'Pagos', icone: 'check_circle' },
-    { status: 'ADIADO', titulo: 'Adiados', icone: 'event_busy' },
-  ];
-  const resumoSelecionado = resumos.find(({ status }) => status === filtro);
-  const pagos = pagamentos.filter((a) => a.status === 'PAGO').length;
-  const percentual = pagamentos.length ? Math.round((pagos / pagamentos.length) * 100) : 0;
+  const {proximaCota,proximoPagamento,responsavel,pagamentos,pagamentosVisiveis,resumos,resumoSelecionado,pagos,percentual} = indicadores(ciclo,pessoas,agendamentos,filtro);
   return <><section className="metricas"><Info titulo="Ciclo atual" valor={ciclo.nome} detalhe={ciclo.ativo ? '● Ativo' : 'Inativo'} icone="refresh" /><Info titulo="Próxima cota" valor={dataPt(proximaCota?.data)} detalhe="Segunda-feira" icone="local_drink" /><Info titulo="Próximo pagamento" valor={dataPt(proximoPagamento?.data)} detalhe="Sexta-feira" icone="payments" /><article className="card responsavel"><div className="card-cabecalho"><p>Responsável</p><Icon nome="person" /></div><div className="pessoa-responsavel">{proximoPagamento?.pessoaNome && <Avatar pessoa={responsavel || { nome: proximoPagamento.pessoaNome }} />}<div><strong>{proximoPagamento?.pessoaApelido || '—'}</strong><span>{proximoPagamento?.pessoaNome || 'Nenhum pagamento pendente'}</span></div></div></article></section><section className="dashboard-grade"><article className="painel resumo"><div className="titulo-painel"><h2>Resumo dos agendamentos</h2><span>{pagamentos.length} pagamentos</span></div>
       <div className="lista-resumo" aria-label="Filtrar pagamentos do ciclo">
         {resumos.map(({ status, titulo, icone }) => (
@@ -129,6 +124,35 @@ function Dashboard({ ciclo, pessoas, agendamentos, recarregarAgendamentos, setEr
         </ul>}
       </section></article><article className="painel progresso"><h2>Progresso do ciclo</h2><div className="copo"><div style={{ height: `${percentual}%` }} /></div><strong>{percentual}%</strong><span>Pagamentos concluídos</span></article></section></>;
 }
+
+export function indicadores(ciclo,pessoas,agendamentos,filtro) {
+  const registros = agendamentos.filter((a) => a.cicloId === ciclo.id);
+  const pendentes = registros.filter((a) => a.status === 'PENDENTE');
+  const proximaCota = pendentes.find((a) => a.tipo === 'COTA' && a.data >= hoje);
+  const proximoPagamento = pendentes.find((a) => a.tipo === 'PAGAMENTO' && a.data >= hoje);
+  const responsavel = pessoas.find((pessoa) => pessoa.id === proximoPagamento?.pessoaId);
+  const pagamentos = registros.filter((a) => a.tipo === 'PAGAMENTO');
+  const segunda = new Date(hoje+"T12:00:00");
+  segunda.setDate(segunda.getDate() - (segunda.getDay() + 6) % 7);
+  const domingo = new Date(segunda);
+  domingo.setDate(domingo.getDate() + 6);
+  const dataLocal = new Intl.DateTimeFormat('sv-SE');
+  const inicioSemana = dataLocal.format(segunda);
+  const fimSemana = dataLocal.format(domingo);
+  const pagamentosVisiveis = pagamentos.filter((a) => filtro
+    ? a.status === filtro
+    : a.data >= inicioSemana && a.data <= fimSemana);
+  const resumos = [
+    { status: 'PENDENTE', titulo: 'Pendentes', icone: 'schedule' },
+    { status: 'PAGO', titulo: 'Pagos', icone: 'check_circle' },
+    { status: 'ADIADO', titulo: 'Adiados', icone: 'event_busy' },
+  ];
+  const resumoSelecionado = resumos.find(({ status }) => status === filtro);
+  const pagos = pagamentos.filter((a) => a.status === 'PAGO').length;
+  const percentual = pagamentos.length ? Math.round((pagos / pagamentos.length) * 100) : 0;
+  return {proximaCota,proximoPagamento,responsavel,pagamentos,pagamentosVisiveis,resumos,resumoSelecionado,pagos,percentual};
+}
+
 function Info({ titulo, valor, detalhe, icone }) { return <article className="card"><div className="card-cabecalho"><p>{titulo}</p>{icone && <Icon nome={icone} />}</div><strong>{valor}</strong>{detalhe && <span>{detalhe}</span>}</article>; }
 function LinhaResumo({ icone, titulo, quantidade, status, selecionado, selecionar }) {
   return <button type="button" className="linha-resumo" aria-pressed={selecionado} onClick={selecionar}>
@@ -139,11 +163,14 @@ function LinhaResumo({ icone, titulo, quantidade, status, selecionado, seleciona
 }
 
 function Pessoas({ pessoas, recarregar, setErro, abrirParticipantes }) {
+  const [acessos, setAcessos] = useState([]);
+  const carregar = () => request('/acessos').then(setAcessos).catch(e=>setErro(e.message));
+  useEffect(()=>{carregar()},[]);
   const [edicao, setEdicao] = useState(null);
   const [salvando, setSalvando] = useState(false);
   async function remover(pessoa) { if (!confirm(`Excluir ${pessoa.nome}?`)) return; setErro(''); try { await pessoasApi.excluir(pessoa.id); await recarregar(); } catch (e) { setErro(e.message); } }
   async function salvar(evento) { evento.preventDefault(); const form = new FormData(evento.currentTarget); setSalvando(true); setErro(''); try { const dados = { nome: form.get('nome'), apelido: form.get('apelido') }; const pessoa = edicao?.id ? await pessoasApi.atualizar(edicao.id, dados) : await pessoasApi.criar(dados); const foto = form.get('foto'); if (foto?.size) await pessoasApi.enviarFoto(pessoa.id, foto); await recarregar(); setEdicao(null); } catch (e) { setErro(e.message); } finally { setSalvando(false); } }
-  return <><div className="acao acao-pessoas"><button onClick={abrirParticipantes}>Gerenciar participantes</button><button className="primario" onClick={() => setEdicao({})}>+ Nova pessoa</button></div>{pessoas.length === 0 ? <Vazio>Nenhuma pessoa cadastrada.</Vazio> : <div className="grade-pessoas">{pessoas.map((pessoa) => <article className="pessoa" key={pessoa.id}><Avatar pessoa={pessoa} /><div><h3>{pessoa.nome}</h3><p>{pessoa.apelido}</p></div><div className="acoes"><button onClick={() => setEdicao(pessoa)}>Editar</button><button className="perigo" onClick={() => remover(pessoa)}>Excluir</button></div></article>)}</div>}{edicao && <Modal titulo={edicao.id ? 'Editar pessoa' : 'Cadastrar pessoa'} fechar={() => setEdicao(null)}><form onSubmit={salvar}><Campo nome="nome" titulo="Nome" padrao={edicao.nome} minLength="5" required /><Campo nome="apelido" titulo="Apelido" padrao={edicao.apelido} minLength="4" required /><label>Foto (JPG, PNG ou WEBP; até 5 MB)<input name="foto" type="file" accept="image/jpeg,image/png,image/webp" /></label><button className="primario" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar pessoa'}</button></form></Modal>}</>;
+  return <><div className="acao acao-pessoas"><button onClick={abrirParticipantes}>Gerenciar participantes</button><button className="primario" onClick={() => setEdicao({})}>+ Nova pessoa</button></div>{pessoas.length === 0 ? <Vazio>Nenhuma pessoa cadastrada.</Vazio> : <div className="grade-pessoas">{pessoas.map((pessoa) => <article className="pessoa" key={pessoa.id}><Avatar pessoa={pessoa} /><div><h3>{pessoa.nome}</h3><p>{pessoa.apelido}</p><Acesso pessoa={pessoa} acesso={acessos.find(a=>a.id===pessoa.id)} carregar={carregar}/></div><div className="acoes"><button onClick={() => setEdicao(pessoa)}>Editar</button><button className="perigo" onClick={() => remover(pessoa)}>Excluir</button></div></article>)}</div>}{edicao && <Modal titulo={edicao.id ? 'Editar pessoa' : 'Cadastrar pessoa'} fechar={() => setEdicao(null)}><form onSubmit={salvar}><Campo nome="nome" titulo="Nome" padrao={edicao.nome} minLength="5" required /><Campo nome="apelido" titulo="Apelido" padrao={edicao.apelido} minLength="4" required /><label>Foto (JPG, PNG ou WEBP; até 5 MB)<input name="foto" type="file" accept="image/jpeg,image/png,image/webp" /></label><button className="primario" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar pessoa'}</button></form></Modal>}</>;
 }
 function Campo({ nome, titulo, padrao, ...props }) { return <label>{titulo}<input name={nome} defaultValue={padrao || ''} {...props} /></label>; }
 function Modal({ titulo, fechar, children }) { return <div className="fundo-modal" role="dialog" aria-modal="true"><section className="modal"><button className="fechar" onClick={fechar} aria-label="Fechar">×</button><h2>{titulo}</h2>{children}</section></div>; }
@@ -195,12 +222,12 @@ function Ciclos({ pessoas, ciclos, ciclo, cicloId, selecionarCiclo, recarregar, 
     </ol></>}<div className="linha"><select value={pessoaId} onChange={(e) => setPessoaId(e.target.value)}><option value="">Adicionar participante…</option>{pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome} ({p.apelido})</option>)}</select><button onClick={adicionar} disabled={!pessoaId || carregandoParticipantes || salvandoParticipantes}>Adicionar</button></div><button className="primario" onClick={gerar} disabled={salvandoParticipantes}>Gerar agendamentos</button></section>}</div>}{novo && <Modal titulo="Criar ciclo" fechar={() => setNovo(false)}><form onSubmit={criar}><Campo nome="nome" titulo="Nome do ciclo" required /><Campo nome="dataInicio" titulo="Data de início" type="date" required /><Campo nome="primeiraSexta" titulo="Primeira sexta-feira" type="date" required /><label>Primeiro responsável<select name="primeiroResponsavelId" required defaultValue=""><option value="" disabled>Selecione uma pessoa</option>{pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome} ({p.apelido})</option>)}</select></label><button className="primario">Criar ciclo</button></form></Modal>}</>;
 }
 
-function Calendario({ ciclo, agendamentos, recarregarAgendamentos, setErro }) {
-  const [referencia, setReferencia] = useState(() => new Date()); const [detalhe, setDetalhe] = useState(null);
+function Calendario({ leitura=false, ciclo, agendamentos, recarregarAgendamentos, setErro }) {
+  const [referencia, setReferencia] = useState(() => leitura && (hoje < ciclo.dataInicio || hoje > ciclo.dataFim) ? new Date(ciclo.dataInicio+"T12:00:00") : new Date()); const [detalhe, setDetalhe] = useState(null);
   const ano = referencia.getFullYear(), mes = referencia.getMonth(); const primeiroDia = new Date(ano, mes, 1).getDay(); const total = new Date(ano, mes + 1, 0).getDate();
   const porData = useMemo(() => agendamentos.reduce((mapa, item) => { (mapa[item.data] ||= []).push(item); return mapa; }, {}), [agendamentos]);
   async function atualizar(acao) { try { await acao(detalhe.id); await recarregarAgendamentos(); setDetalhe(null); } catch (e) { setErro(e.message); } }
   if (!ciclo) return <Vazio>Selecione ou crie um ciclo para visualizar o calendário.</Vazio>;
-  const celulas = Array.from({ length: primeiroDia + total }, (_, indice) => { const dia = indice - primeiroDia + 1; if (dia < 1) return <div className="dia vazio-dia" key={`v-${indice}`} />; const data = `${ano}-${String(mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`; const eventos = porData[data] || []; return <button className={`dia ${data === hoje ? 'hoje' : ''}`} key={data} onClick={() => eventos[0] && setDetalhe(eventos[0])}><time>{dia}</time>{eventos.map((evento) => <span className={`evento ${evento.status.toLowerCase()}`} key={evento.id}><b>{evento.tipo}</b>{evento.pessoaNome && <small>{evento.pessoaNome}</small>}{evento.pessoaApelido && <small>{evento.pessoaApelido}</small>}</span>)}</button>; });
-  return <><div className="navegacao"><button onClick={() => setReferencia(new Date(ano, mes - 1, 1))}>←</button><h2>{meses[mes]} de {ano}</h2><button onClick={() => setReferencia(new Date(ano, mes + 1, 1))}>→</button></div><div className="legenda"><Estado status="PENDENTE" /><Estado status="PAGO" /><Estado status="ADIADO" /></div><section className="calendario">{dias.map((dia) => <b className="nome-dia" key={dia}>{dia}</b>)}{celulas}</section>{detalhe && <Modal titulo={`${detalhe.tipo} · ${dataPt(detalhe.data)}`} fechar={() => setDetalhe(null)}><Estado status={detalhe.status} /><p>{detalhe.pessoaNome ? <>Responsável: <b>{detalhe.pessoaNome} ({detalhe.pessoaApelido})</b></> : 'A cota não possui responsável individual.'}</p>{detalhe.tipo === 'PAGAMENTO' && detalhe.status === 'PENDENTE' && <div className="linha"><button className="primario" onClick={() => atualizar(agendamentosApi.pagar)}>Marcar como pago</button><button onClick={() => atualizar(agendamentosApi.adiar)}>Adiar pagamento</button></div>}</Modal>}</>;
+  const celulas = Array.from({ length: primeiroDia + total }, (_, indice) => { const dia = indice - primeiroDia + 1; if (dia < 1) return <div className="dia vazio-dia" key={`v-${indice}`} />; const data = `${ano}-${String(mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`; const eventos = porData[data] || []; return <button className={`dia ${data === hoje ? 'hoje' : ''}`} key={data} aria-label={[dataPt(data), ...eventos.map(a=>[a.tipo,a.status,a.pessoaNome,a.pessoaApelido].filter(Boolean).join(" "))].join(", ")} onClick={() => eventos[0] && setDetalhe(eventos[0])}><time>{dia}</time>{eventos.map((evento) => <span className={`evento ${evento.status.toLowerCase()}`} key={evento.id} data-tipo={evento.tipo}><b>{evento.tipo}</b>{evento.pessoaNome && <small>{evento.pessoaNome}</small>}{evento.pessoaApelido && <small>{evento.pessoaApelido}</small>}</span>)}</button>; });
+  return <><div className="navegacao"><button onClick={() => setReferencia(new Date(ano, mes - 1, 1))}>←</button><h2>{meses[mes]} de {ano}</h2><button onClick={() => setReferencia(new Date(ano, mes + 1, 1))}>→</button></div><div className="legenda"><Estado status="PENDENTE" /><Estado status="PAGO" /><Estado status="ADIADO" /></div><section className="calendario">{dias.map((dia) => <b className="nome-dia" key={dia}>{dia}</b>)}{celulas}</section>{detalhe && <Modal titulo={`${detalhe.tipo} · ${dataPt(detalhe.data)}`} fechar={() => setDetalhe(null)}><Estado status={detalhe.status} /><p>{detalhe.pessoaNome ? <>Responsável: <b>{detalhe.pessoaNome} ({detalhe.pessoaApelido})</b></> : 'A cota não possui responsável individual.'}</p>{!leitura && detalhe.tipo === 'PAGAMENTO' && detalhe.status === 'PENDENTE' && <div className="linha"><button className="primario" onClick={() => atualizar(agendamentosApi.pagar)}>Marcar como pago</button><button onClick={() => atualizar(agendamentosApi.adiar)}>Adiar pagamento</button></div>}</Modal>}</>;
 }

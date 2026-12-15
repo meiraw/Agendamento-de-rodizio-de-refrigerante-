@@ -59,8 +59,8 @@ AgendamentoController {
 
         List<AgendamentoResponseDTO> agendamentos =
                 agendamentoService.listarPorCiclo(cicloId)
-                        .stream()
-                        .map(AgendamentoResponseDTO::new)
+                            .stream()
+                            .map(AgendamentoResponseDTO::new)
                         .toList();
 
         return ResponseEntity.ok(agendamentos);

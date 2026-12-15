@@ -34,4 +34,11 @@ build/
 
 # Configurações locais
 .env
+.env.*
+!.env.example
 application-local.properties
+
+# Chaves e arquivos de segredo locais
+*.pem
+*.key
+secrets/

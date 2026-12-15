@@ -9,6 +9,8 @@ import java.util.UUID;
 
 public class AgendamentoResponseDTO {
 
+    private final java.time.Instant confirmadoEm;
+    public java.time.Instant getConfirmadoEm() { return confirmadoEm; }
     private UUID id;
     private LocalDate data;
     private TipoAgendamento tipo;
@@ -24,6 +26,7 @@ public class AgendamentoResponseDTO {
 
     public AgendamentoResponseDTO(AgendamentoModel model) {
 
+        this.confirmadoEm = model.getConfirmadoEm();
         this.id = model.getId();
         this.data = model.getData();
         this.tipo = model.getTipo();

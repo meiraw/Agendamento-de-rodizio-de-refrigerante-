@@ -1,10 +1,19 @@
 const API_URL = (import.meta.env.VITE_API_URL || window.location.origin).replace(/\/$/, '');
 
-async function request(path, options = {}) {
-  const response = await fetch(`${API_URL}${path}`, options);
+let csrf;
+export async function request(path, options = {}) {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options, credentials: 'include', cache: 'no-store',
+    headers: {...options.headers, ...(options.method ? {'X-CSRF-TOKEN': csrf} : {})}
+  }).catch(() => { throw new Error('Não foi possível conectar ao servidor.'); });
+  if (response.status === 401 || response.status === 403) {
+    location.replace('/login');
+    throw new Error('Sessão encerrada.');
+  }
   if (response.status === 204) return null;
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(body?.mensagem || body?.message || `Erro ${response.status} ao comunicar com a API.`);
+  if (body?.csrf) csrf = body.csrf;
   return body;
 }
 
@@ -45,3 +54,10 @@ export const agendamentosApi = {
   pagar: (id) => request(`/agendamentos/${id}/pagar`, { method: 'PUT' }),
   adiar: (id) => request(`/agendamentos/${id}/adiar`, { method: 'PUT' }),
 };
+
+export const post = (path, body = {}) => request(path, json('POST', body));
+export async function logout() {
+  const area = location.pathname.split('/')[1];
+  await post('/'+area+'/logout');
+  location.replace('/login');
+}

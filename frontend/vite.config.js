@@ -6,6 +6,12 @@ export default defineConfig({
   server: {
     strictPort: true,
     proxy: {
+      '^/(admin|users)/(session|logout)$': backend,
+      '/oauth2': backend,
+      '/login/oauth2': backend,
+      '/auth': backend,
+      '/portal': backend,
+      '/acessos': backend,
       '/pessoas': backend,
       '/ciclos': backend,
       '/agendamentos': backend,

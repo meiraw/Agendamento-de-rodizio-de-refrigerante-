@@ -170,7 +170,7 @@ public class AgendamentoService {
         }
 
         agendamento.setStatus(StatusAgendamento.PAGO);
-        agendamento.setConfirmadoEm(Instant.now());
+        agendamento.setConfirmadoEm(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
 
         return agendamentoRepository.save(agendamento);
     }

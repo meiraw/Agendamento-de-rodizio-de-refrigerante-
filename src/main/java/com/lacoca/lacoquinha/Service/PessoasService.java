@@ -12,17 +12,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.core.io.Resource;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.ByteArrayInputStream;
 import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 
 @Service
 public class PessoasService {
@@ -67,9 +68,8 @@ public class PessoasService {
 
     public PessoasModel salvarFoto(UUID id, MultipartFile foto) {
         PessoasModel pessoa = buscarPorId(id);
-        validarFoto(foto);
-
-        String tipo = obterTipoDaFoto(foto);
+        byte[] conteudo = validarFoto(foto);
+        String tipo = detectarTipo(conteudo);
         String nomeNovoArquivo = UUID.randomUUID() + EXTENSOES_PERMITIDAS.get(tipo);
         Path diretorio = obterDiretorioFotos();
         Path destino = diretorio.resolve(nomeNovoArquivo).normalize();
@@ -81,9 +81,7 @@ public class PessoasService {
         try {
             Files.createDirectories(diretorio);
 
-            try (InputStream input = foto.getInputStream()) {
-                Files.copy(input, destino, StandardCopyOption.REPLACE_EXISTING);
-            }
+            Files.write(destino, conteudo);
         } catch (IOException ex) {
             throw new IllegalStateException("Não foi possível salvar a foto.", ex);
         }
@@ -129,7 +127,7 @@ public class PessoasService {
         pessoasrepository.delete(excluir);
     }
 
-    private void validarFoto(MultipartFile foto) {
+    private byte[] validarFoto(MultipartFile foto) {
         if (foto == null || foto.isEmpty()) {
             throw new IllegalArgumentException("Selecione uma foto.");
         }
@@ -138,11 +136,27 @@ public class PessoasService {
             throw new IllegalArgumentException("A foto deve ter no máximo 5 MB.");
         }
 
-        String tipo = obterTipoDaFoto(foto);
+        byte[] bytes;
+        try {
+            bytes = foto.getBytes();
+        } catch (IOException ex) {
+            throw new IllegalArgumentException("Não foi possível ler a foto.");
+        }
+        if (bytes.length == 0 || bytes.length > TAMANHO_MAXIMO_FOTO) {
+            throw new IllegalArgumentException("A foto deve ter no máximo 5 MB.");
+        }
 
-        if (!EXTENSOES_PERMITIDAS.containsKey(tipo)) {
+        String tipo = detectarTipo(bytes);
+        if (tipo == null) {
             throw new IllegalArgumentException("Formato inválido. Envie uma imagem JPG, PNG ou WEBP.");
         }
+        String declarado = foto.getContentType();
+        if (declarado != null && EXTENSOES_PERMITIDAS.containsKey(declarado.toLowerCase(Locale.ROOT))
+                && !declarado.equalsIgnoreCase(tipo)) {
+            throw new IllegalArgumentException("O conteúdo da foto não corresponde ao formato informado.");
+        }
+        if (!"image/webp".equals(tipo)) validarDimensoes(bytes);
+        return bytes;
     }
 
     private Path obterDiretorioFotos() {
@@ -177,31 +191,38 @@ public class PessoasService {
     public record FotoArquivo(Resource arquivo, MediaType tipoConteudo) {
     }
 
-    private String obterTipoDaFoto(MultipartFile foto) {
-        String tipo = Optional.ofNullable(foto.getContentType())
-                .orElse("")
-                .toLowerCase(Locale.ROOT);
-
-        if (EXTENSOES_PERMITIDAS.containsKey(tipo)) {
-            return tipo;
+    private String detectarTipo(byte[] bytes) {
+        if (bytes.length >= 3 && (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xff) == 0xd8
+                && (bytes[2] & 0xff) == 0xff) return "image/jpeg";
+        byte[] png = {(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        if (bytes.length >= png.length) {
+            boolean assinatura = true;
+            for (int i = 0; i < png.length; i++) assinatura &= bytes[i] == png[i];
+            if (assinatura) return "image/png";
         }
+        if (bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') return "image/webp";
+        return null;
+    }
 
-        String nomeArquivo = Optional.ofNullable(foto.getOriginalFilename())
-                .orElse("")
-                .toLowerCase(Locale.ROOT);
-
-        if (nomeArquivo.endsWith(".jpg") || nomeArquivo.endsWith(".jpeg")) {
-            return "image/jpeg";
+    private void validarDimensoes(byte[] bytes) {
+        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            if (input == null) throw new IllegalArgumentException("Arquivo de imagem inválido.");
+            var leitores = ImageIO.getImageReaders(input);
+            if (!leitores.hasNext()) throw new IllegalArgumentException("Arquivo de imagem inválido.");
+            ImageReader leitor = leitores.next();
+            try {
+                leitor.setInput(input, true, true);
+                int largura = leitor.getWidth(0);
+                int altura = leitor.getHeight(0);
+                if (largura < 1 || altura < 1 || largura > 10000 || altura > 10000
+                        || (long) largura * altura > 20_000_000L)
+                    throw new IllegalArgumentException("A resolução da foto excede o limite permitido.");
+            } finally {
+                leitor.dispose();
+            }
+        } catch (IOException ex) {
+            throw new IllegalArgumentException("Arquivo de imagem inválido.");
         }
-
-        if (nomeArquivo.endsWith(".png")) {
-            return "image/png";
-        }
-
-        if (nomeArquivo.endsWith(".webp")) {
-            return "image/webp";
-        }
-
-        return tipo;
     }
 }
